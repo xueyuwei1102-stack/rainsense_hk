@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RainSense HK 知雨</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { font-family: Arial, sans-serif; background:#f0f4f8; }
+
+        #header {
+            background: linear-gradient(135deg, #1a73e8, #0d47a1);
+            color: white; padding: 0 20px;
+            display: flex; align-items: center;
+            justify-content: space-between; height: 50px;
+        }
+        #header h1 { font-size: 18px; }
+        #last-update { font-size: 12px; opacity: 0.8; }
+
+        #main { display: flex; height: calc(100vh - 50px); }
+        #map  { flex: 1; }
+
+        #panel {
+            width: 340px; background: white;
+            padding: 16px; overflow-y: auto;
+            box-shadow: -2px 0 8px rgba(0,0,0,0.15);
+            display: flex; flex-direction: column; gap: 12px;
+        }
+
+        .section-title {
+            font-size: 13px; font-weight: bold; color: #1a73e8;
+            border-bottom: 2px solid #1a73e8;
+            padding-bottom: 4px; margin-bottom: 6px;
+        }
+
+        .input-group { display: flex; flex-direction: column; gap: 4px; }
+        .input-group label { font-size: 12px; color: #555; }
+        .input-group input,
+        .input-group select {
+            padding: 8px 10px; border: 1px solid #ddd;
+            border-radius: 6px; font-size: 14px;
+            width: 100%; background: white;
+        }
+        .input-group input:focus,
+        .input-group select:focus { outline: none; border-color: #1a73e8; }
+
+        #search-row { display: flex; gap: 6px; }
+        #search-row input { flex: 1; }
+        #btn-search {
+            padding: 8px 12px; background: #1a73e8;
+            color: white; border: none; border-radius: 6px;
+            cursor: pointer; font-size: 13px; white-space: nowrap;
+        }
+        #btn-locate {
+            width: 100%; padding: 8px;
+            background: #f1f3f4; border: 1px solid #ddd;
+            border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+        #location-info {
+            font-size: 12px; color: #444;
+            background: #f8f9fa; padding: 8px;
+            border-radius: 6px; display: none;
+        }
+
+        #mode-btns { display: flex; gap: 8px; }
+        .mode-btn {
+            flex: 1; padding: 10px 6px; font-size: 13px;
+            font-weight: bold; border: 2px solid #1a73e8;
+            border-radius: 8px; cursor: pointer;
+            background: white; color: #1a73e8; text-align: center;
+        }
+        .mode-btn.active { background: #1a73e8; color: white; }
+        .mode-btn:disabled { border-color: #ccc; color: #ccc; cursor: not-allowed; }
+
+        #forecast-banner {
+            display: none; padding: 12px; border-radius: 8px;
+            font-size: 13px; background: #fff8e1;
+            border-left: 5px solid #ffa000;
+        }
+        #forecast-banner .ban-title {
+            font-weight: bold; color: #e65100;
+            font-size: 14px; margin-bottom: 4px;
+        }
+        #forecast-banner .ban-sub { color: #555; font-size: 12px; }
+
+        #alert-box {
+            border-radius: 10px; padding: 14px;
+            display: none; animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity:0; transform:translateY(4px); }
+            to   { opacity:1; }
+        }
+        .alert-NONE   { background:#e8f5e9; border-left:5px solid #4caf50; }
+        .alert-YELLOW { background:#fffde7; border-left:5px solid #ffc107; }
+        .alert-AMBER  { background:#fff3e0; border-left:5px solid #ff9800; }
+        .alert-RED    { background:#ffebee; border-left:5px solid #f44336; }
+
+        #alert-badge {
+            display: inline-block; padding: 4px 14px;
+            border-radius: 20px; font-size: 14px;
+            font-weight: bold; margin-bottom: 4px;
+        }
+        #alert-time {
+            font-size: 11px; color: #666;
+            margin-bottom: 6px; font-style: italic;
+        }
+        #alert-action {
+            font-size: 13px; color: #333;
+            margin-bottom: 10px; font-weight: 500;
+        }
+
+        .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .info-item {
+            background: rgba(255,255,255,0.65);
+            padding: 7px 8px; border-radius: 6px;
+        }
+        .info-item .label { font-size: 10px; color: #888; margin-bottom: 2px; }
+        .info-item .value { font-size: 13px; font-weight: bold; color: #333; }
+        .info-item-full {
+            background: rgba(255,255,255,0.65);
+            padding: 7px 8px; border-radius: 6px; grid-column: span 2;
+        }
+        .info-item-full .label { font-size: 10px; color: #888; margin-bottom: 2px; }
+        .info-item-full .value { font-size: 13px; font-weight: bold; color: #333; }
+
+        #status { font-size: 11px; color: #999; text-align: center; }
+
+        /* Legend + Rain Motion player */
+        .legend {
+            background: white; padding: 10px 12px;
+            border-radius: 8px; font-size: 11px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            line-height: 1.9; min-width: 180px;
+        }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-sq {
+            width: 14px; height: 14px;
+            display: inline-block; flex-shrink: 0; opacity: 0.75;
+        }
+
+        /* Rain Motion controls inside legend */
+        .motion-title {
+            font-weight: bold; margin-top: 6px;
+            border-top: 1px solid #eee; padding-top: 6px;
+        }
+        .motion-frames {
+            display: flex; gap: 3px; margin: 4px 0;
+        }
+        .frame-btn {
+            flex: 1; padding: 3px 2px; font-size: 10px;
+            border: 1px solid #1a73e8; border-radius: 4px;
+            cursor: pointer; background: white;
+            color: #1a73e8; text-align: center;
+        }
+        .frame-btn.active {
+            background: #1a73e8; color: white;
+        }
+        .motion-controls {
+            display: flex; gap: 4px; margin-top: 3px;
+        }
+        #btn-play {
+            flex: 1; padding: 4px; font-size: 11px;
+            background: #1a73e8; color: white;
+            border: none; border-radius: 4px; cursor: pointer;
+        }
+        #btn-play:hover { background: #1557b0; }
+        #motion-label {
+            font-size: 10px; color: #666;
+            text-align: center; margin-top: 2px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="header">
+    <h1>🌧️ RainSense HK &nbsp;|&nbsp; 知雨</h1>
+    <span id="last-update">Loading... / 載入中...</span>
+</div>
+
+<div id="main">
+    <div id="map"></div>
+    <div id="panel">
+
+        <!-- Location -->
+        <div>
+            <div class="section-title">📍 Location / 位置</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                <div id="search-row">
+                    <input type="text" id="search-input"
+                        placeholder="香港大學 / HKU / Central..."/>
+                    <button id="btn-search" onclick="searchAddress()">Search</button>
+                </div>
+                <button id="btn-locate" onclick="getMyLocation()">
+                    📡 Use My Location / 使用目前位置
+                </button>
+                <div id="location-info"></div>
+            </div>
+        </div>
+
+        <!-- Building Info -->
+        <div>
+            <div class="section-title">🏢 Building Info / 建築資訊</div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="input-group">
+                    <label>Floor Number / 樓層</label>
+                    <input type="number" id="floor" value="10" min="1" max="100"/>
+                </div>
+                <div class="input-group">
+                    <label>Window Facing / 窗戶朝向</label>
+                    <select id="window-facing">
+                        <option value="0">North / 北 (0°)</option>
+                        <option value="22.5">NNE / 北北東 (22.5°)</option>
+                        <option value="45">Northeast / 東北 (45°)</option>
+                        <option value="67.5">ENE / 東北東 (67.5°)</option>
+                        <option value="90">East / 東 (90°)</option>
+                        <option value="112.5">ESE / 東南東 (112.5°)</option>
+                        <option value="135" selected>Southeast / 東南 (135°)</option>
+                        <option value="157.5">SSE / 南南東 (157.5°)</option>
+                        <option value="180">South / 南 (180°)</option>
+                        <option value="202.5">SSW / 南南西 (202.5°)</option>
+                        <option value="225">Southwest / 西南 (225°)</option>
+                        <option value="247.5">WSW / 西南西 (247.5°)</option>
+                        <option value="270">West / 西 (270°)</option>
+                        <option value="292.5">WNW / 西北西 (292.5°)</option>
+                        <option value="315">Northwest / 西北 (315°)</option>
+                        <option value="337.5">NNW / 北北西 (337.5°)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Risk buttons -->
+        <div>
+            <div class="section-title">⚡ Risk Assessment / 風險評估</div>
+            <div id="mode-btns">
+                <button class="mode-btn" id="btn-now"
+                    onclick="calculate('now')" disabled>
+                    🌧 Now<br><span style="font-size:11px;font-weight:normal">現在</span>
+                </button>
+                <button class="mode-btn" id="btn-forecast"
+                    onclick="calculate('forecast')" disabled>
+                    🔮 2-hr Forecast<br><span style="font-size:11px;font-weight:normal">2小時預報</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Forecast banner -->
+        <div id="forecast-banner">
+            <div class="ban-title" id="ban-title"></div>
+            <div class="ban-sub"   id="ban-sub"></div>
+        </div>
+
+        <!-- Alert result -->
+        <div id="alert-box">
+            <div id="alert-badge"></div>
+            <div id="alert-time"></div>
+            <div id="alert-action"></div>
+            <div class="info-grid">
+                <div class="info-item">
+                    <div class="label">Wind Direction / 風向</div>
+                    <div class="value" id="r-wind-dir">—</div>
+                </div>
+                <div class="info-item">
+                    <div class="label">Wind Speed / 風速</div>
+                    <div class="value" id="r-wind-speed">—</div>
+                </div>
+                <div class="info-item">
+                    <div class="label">Rainfall / 雨量</div>
+                    <div class="value" id="r-rainfall">—</div>
+                </div>
+                <div class="info-item">
+                    <div class="label">Floor Wind / 樓層風速</div>
+                    <div class="value" id="r-floor-wind">—</div>
+                </div>
+                <div class="info-item">
+                    <div class="label">WDR Intensity / 風驅雨強度</div>
+                    <div class="value" id="r-wdr">—</div>
+                </div>
+                <div class="info-item">
+                    <div class="label">Facade Exposure / 立面暴露</div>
+                    <div class="value" id="r-exposure">—</div>
+                </div>
+                <div class="info-item-full">
+                    <div class="label">Ground / 地面海拔 &nbsp;|&nbsp; Floor Elevation / 樓層高度</div>
+                    <div class="value" id="r-elev">—</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="status">Please select a location / 請先選擇位置</div>
+    </div>
+</div>
+
+<script>
+let selectedLat   = null;
+let selectedLng   = null;
+let userMarker    = null;
+let gridData      = {};
+let motionKeys    = ["current","t30","t60","t90"];
+let motionLabels  = ["Now","＋30","＋60","＋90"];
+let motionFrame   = 0;
+let motionTimer   = null;
+let isPlaying     = false;
+let rainfallLayer, windLayer;
+
+// Map
+const map = L.map("map").setView([22.35, 114.15], 11);
+L.tileLayer("https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", {
+    attribution: "© OpenStreetMap contributors, HOT", maxZoom: 19
+}).addTo(map);
+
+rainfallLayer = L.layerGroup().addTo(map);
+windLayer     = L.layerGroup().addTo(map);
+map.on("click", e => setLocation(e.latlng.lat, e.latlng.lng, "Selected / 地圖選點"));
+
+// ── Legend + Rain Motion player ────────────────────────
+const legend = L.control({ position: "bottomleft" });
+legend.onAdd = function() {
+    const div = L.DomUtil.create("div", "legend");
+    div.innerHTML = `
+        <b>🌧 Rainfall / 雨量 (mm/30min)</b>
+        <div class="legend-item"><span class="legend-sq" style="background:#bde0fe"></span>0.1–2 mm</div>
+        <div class="legend-item"><span class="legend-sq" style="background:#5aabff"></span>2–5 mm</div>
+        <div class="legend-item"><span class="legend-sq" style="background:#1565c0"></span>5–15 mm</div>
+        <div class="legend-item"><span class="legend-sq" style="background:#0d2f6e"></span>&gt;15 mm</div>
+        <hr style="margin:5px 0;border-color:#eee">
+        <b>💨 Wind / 風 (IDW interpolated)</b>
+        <div class="legend-item">
+            <span style="background:rgba(230,81,0,0.88);color:white;
+            padding:1px 5px;border-radius:3px;font-size:10px">🍃 SW 12</span>
+            &nbsp;station / 氣象站
+        </div>
+        <div class="motion-title">🎬 Rain Motion / 雨雲移動</div>
+        <div class="motion-frames">
+            <button class="frame-btn active" id="fb0" onclick="goFrame(0)">Now</button>
+            <button class="frame-btn" id="fb1" onclick="goFrame(1)">＋30</button>
+            <button class="frame-btn" id="fb2" onclick="goFrame(2)">＋60</button>
+            <button class="frame-btn" id="fb3" onclick="goFrame(3)">＋90</button>
+        </div>
+        <div class="motion-controls">
+            <button id="btn-play" onclick="togglePlay()">▶ Play</button>
+        </div>
+        <div id="motion-label">Now / 現在</div>`;
+    return div;
+};
+legend.addTo(map);
+
+// ── Rain Motion functions ──────────────────────────────
+function goFrame(idx) {
+    motionFrame = idx;
+    const key = motionKeys[idx];
+    if (gridData[key]) drawRainfallGrid(gridData[key]);
+
+    // Update frame buttons
+    for (let i = 0; i < 4; i++) {
+        const btn = document.getElementById(`fb${i}`);
+        if (btn) btn.classList.toggle("active", i === idx);
+    }
+
+    // Update label
+    const timeLabels = ["Now / 現在", "+30 min / 30分鐘後",
+                        "+60 min / 60分鐘後", "+90 min / 90分鐘後"];
+    const lbl = document.getElementById("motion-label");
+    if (lbl) lbl.textContent = timeLabels[idx];
+}
+
+function togglePlay() {
+    const btn = document.getElementById("btn-play");
+    if (isPlaying) {
+        clearInterval(motionTimer);
+        isPlaying = false;
+        if (btn) btn.textContent = "▶ Play";
+    } else {
+        isPlaying = true;
+        if (btn) btn.textContent = "⏹ Stop";
+        motionTimer = setInterval(() => {
+            motionFrame = (motionFrame + 1) % 4;
+            goFrame(motionFrame);
+        }, 1500);
+    }
+}
+
+// ── Draw rainfall grid ─────────────────────────────────
+function drawRainfallGrid(points) {
+    rainfallLayer.clearLayers();
+    if (!points || points.length === 0) return;
+    points.forEach(p => {
+        if (p.rainfall < 0.1) return;
+        const color   = p.rainfall > 15 ? "#0d2f6e"
+                      : p.rainfall >  5 ? "#1565c0"
+                      : p.rainfall >  2 ? "#5aabff" : "#bde0fe";
+        const opacity = p.rainfall > 15 ? 0.80
+                      : p.rainfall >  5 ? 0.70
+                      : p.rainfall >  2 ? 0.55 : 0.40;
+        L.rectangle(
+            [[p.lat-0.01, p.lng-0.01],[p.lat+0.01, p.lng+0.01]],
+            { color:"none", fillColor:color, fillOpacity:opacity, weight:0 }
+        ).bindPopup(
+            `<b>Nowcast / 臨近預測</b><br>${p.rainfall.toFixed(1)} mm/30min`
+        ).addTo(rainfallLayer);
+    });
+}
+
+async function loadRainfallGrid() {
+    try {
+        const res  = await fetch("/api/rainfall_grid");
+        const data = await res.json();
+        gridData   = data;
+        // Show current frame
+        drawRainfallGrid(data[motionKeys[motionFrame]] || data.current || []);
+        document.getElementById("last-update").textContent =
+            "Updated / 更新: " + new Date().toLocaleTimeString() +
+            (data.times && data.times.length
+                ? "  |  " + data.times[0] + " → " + data.times[data.times.length-1]
+                : "");
+    } catch(e) { console.error("Grid error:", e); }
+}
+
+async function loadWind() {
+    try {
+        const res  = await fetch("/api/wind");
+        const data = await res.json();
+        windLayer.clearLayers();
+        data.forEach(w => {
+            if (!w.lat || !w.lng) return;
+            L.marker([w.lat, w.lng], {
+                icon: L.divIcon({
+                    html: `<div style="background:rgba(230,81,0,0.88);color:white;
+                           padding:2px 5px;border-radius:3px;font-size:10px;
+                           white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,0.25)">
+                           🍃 ${w.direction} ${w.speed_kmh}</div>`,
+                    className:"", iconAnchor:[0,0]
+                })
+            }).bindPopup(
+                `<b>💨 ${w.station}</b><br>
+                 Direction / 風向: ${w.direction}<br>
+                 Speed / 風速: ${w.speed_kmh} km/h`
+            ).addTo(windLayer);
+        });
+    } catch(e) { console.error("Wind error:", e); }
+}
+
+function setLocation(lat, lng, name) {
+    selectedLat = lat; selectedLng = lng;
+    if (userMarker) map.removeLayer(userMarker);
+    userMarker = L.marker([lat, lng], {
+        icon: L.divIcon({
+            html: `<div style="background:#e53935;width:14px;height:14px;
+                   border-radius:50%;border:3px solid white;
+                   box-shadow:0 0 6px rgba(0,0,0,0.4)"></div>`,
+            className:"", iconAnchor:[7,7]
+        })
+    }).addTo(map).bindPopup(`📍 ${name}`).openPopup();
+    document.getElementById("location-info").style.display = "block";
+    document.getElementById("location-info").textContent   = `📍 ${name}`;
+    document.getElementById("btn-now").disabled      = false;
+    document.getElementById("btn-forecast").disabled = false;
+    document.getElementById("status").textContent =
+        "Location set / 位置已設定 — Choose Now or Forecast!";
+}
+
+async function searchAddress() {
+    const q = document.getElementById("search-input").value.trim();
+    if (!q) return;
+    document.getElementById("status").textContent = "Searching / 搜尋中...";
+    try {
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);
+        if (!res.ok) {
+            document.getElementById("status").textContent = "Not found / 找不到.";
+            return;
+        }
+        const data = await res.json();
+        map.setView([data.lat, data.lng], 15);
+        setLocation(data.lat, data.lng, data.name.split(",")[0]);
+    } catch(e) {
+        document.getElementById("status").textContent = "Search error / 搜尋錯誤.";
+    }
+}
+document.getElementById("search-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") searchAddress();
+});
+
+function getMyLocation() {
+    if (!navigator.geolocation) { alert("Not supported."); return; }
+    document.getElementById("status").textContent = "Getting location / 取得位置中...";
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            map.setView([pos.coords.latitude, pos.coords.longitude], 15);
+            setLocation(pos.coords.latitude, pos.coords.longitude,
+                "My Location / 我的位置");
+        },
+        () => {
+            document.getElementById("status").textContent =
+                "Location denied / 位置存取被拒.";
+        }
+    );
+}
+
+async function calculate(mode) {
+    if (!selectedLat) return;
+    document.getElementById("btn-now").classList.toggle("active", mode === "now");
+    document.getElementById("btn-forecast").classList.toggle("active", mode === "forecast");
+    document.getElementById("status").textContent = "Calculating / 計算中...";
+
+    try {
+        const res = await fetch("/api/alert", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                lat:           selectedLat,
+                lng:           selectedLng,
+                floor:         parseInt(document.getElementById("floor").value),
+                window_facing: parseFloat(document.getElementById("window-facing").value),
+                mode:          mode
+            })
+        });
+        const r = await res.json();
+
+        // Forecast banner
+        const banner = document.getElementById("forecast-banner");
+        if (mode === "forecast") {
+            banner.style.display = "block";
+            if (r.arrival_mins) {
+                document.getElementById("ban-title").textContent =
+                    `⏰ Rain arriving in ~${r.arrival_mins} min / 約${r.arrival_mins}分鐘後降雨`;
+                document.getElementById("ban-sub").textContent =
+                    `Showing WDR risk at T+${r.arrival_mins}min / 顯示${r.arrival_mins}分鐘後風驅雨風險`;
+            } else {
+                document.getElementById("ban-title").textContent =
+                    "✅ No rain forecast in 2 hours / 未來2小時無明顯降雨";
+                document.getElementById("ban-sub").textContent =
+                    "No WDR risk expected / 無風驅雨風險";
+            }
+        } else {
+            banner.style.display = "none";
+        }
+
+        // Alert box
+        const colors = {
+            NONE:"#4caf50", YELLOW:"#f9a825",
+            AMBER:"#ef6c00", RED:"#c62828"
+        };
+        const box = document.getElementById("alert-box");
+        box.className     = `alert-${r.alert}`;
+        box.style.display = "block";
+
+        const badge = document.getElementById("alert-badge");
+        badge.textContent      = `⚠️ ${r.alert} ALERT`;
+        badge.style.background = colors[r.alert];
+        badge.style.color      = "white";
+
+        document.getElementById("alert-time").textContent   = `📅 ${r.forecast_time}`;
+        document.getElementById("alert-action").textContent = r.action;
+        document.getElementById("r-wind-dir").textContent   = r.wind_direction || "—";
+        document.getElementById("r-wind-speed").textContent = `${r.wind_speed_kmh} km/h`;
+        document.getElementById("r-rainfall").textContent   = `${r.rainfall_mmh} mm/30min`;
+        document.getElementById("r-floor-wind").textContent = `${r.floor_wind_ms} m/s`;
+        document.getElementById("r-wdr").textContent        = `${r.wdr} mm`;
+        document.getElementById("r-exposure").textContent   = r.exposure || "—";
+
+        const floor      = r.floor || 10;
+        const groundElev = r.building_elev || 0;
+        const floorElev  = groundElev + floor * 3;
+        document.getElementById("r-elev").textContent =
+            `Ground / 地面: ${groundElev} m  |  Floor ${floor} / ${floor}樓: ${floorElev} m`;
+
+        document.getElementById("status").textContent =
+            "Updated / 更新: " + new Date().toLocaleTimeString();
+    } catch(e) {
+        document.getElementById("status").textContent = "Error / 錯誤. Try again.";
+    }
+}
+
+loadRainfallGrid();
+loadWind();
+setInterval(() => { loadRainfallGrid(); loadWind(); }, 120000);
+</script>
+</body>
+</html>
